@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-app}-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: postgres
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    image: ghcr.io/${GITHUB_ORG:-your-org}/${APP_NAME:-app}:migrate-latest
+    container_name: ${COMPOSE_PROJECT_NAME:-app}-migrate
+    command: ['migrate', 'apply', '--dir', 'file:///migrations', '--url', 'postgresql://postgres:${DB_PASSWORD}@db:5432/${POSTGRES_DB:-app}?sslmode=disable']
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  app:
+    image: ghcr.io/${GITHUB_ORG:-your-org}/${APP_NAME:-app}:runner-latest
+    container_name: ${COMPOSE_PROJECT_NAME:-app}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD}@db:5432/${POSTGRES_DB:-app}
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      ORIGIN: ${ORIGIN}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+    expose:
+      - '3000'
+    networks:
+      - default
+      - proxy
+
+volumes:
+  db-data:
+
+networks:
+  proxy:
+    external: ${PROXY_NETWORK_EXTERNAL:-false}
